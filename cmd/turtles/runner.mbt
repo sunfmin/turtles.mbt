@@ -93,6 +93,10 @@ extern "C" fn turtles_darwin_supervisor_error_marker() -> String = "turtles_darw
 
 ///|
 #cfg(not(platform="windows"))
+extern "C" fn turtles_darwin_supervisor_no_result_marker() -> String = "turtles_darwin_supervisor_no_result_marker"
+
+///|
+#cfg(not(platform="windows"))
 extern "C" fn turtles_is_darwin() -> Bool = "turtles_is_darwin"
 
 ///|
@@ -100,6 +104,12 @@ extern "C" fn turtles_is_darwin() -> Bool = "turtles_is_darwin"
 extern "C" fn turtles_darwin_executable_path() -> String = "turtles_darwin_executable_path"
 
 ///|
+/// Only an exit of `moon` itself is a CommandFailure, which callers read as
+/// KILLED or UNVIABLE. A `moon` that never started, or whose supervisor was
+/// interrupted or killed, raises: it says nothing about a mutant. The
+/// supervisor's exit codes for these are ones `moon` may use too, so its
+/// marker tells them apart; the log goes into the error, since it is deleted
+/// with the workspace.
 #cfg(not(platform="windows"))
 fn darwin_supervisor_result(
   exit_code : Int32?,
@@ -114,6 +124,12 @@ fn darwin_supervisor_result(
   match exit_code {
     None => CommandTimeout
     Some(0) => CommandSuccess
+    Some(code) if code < 0 ||
+      (
+        (code == 127 || code == 143) &&
+        log.contains(turtles_darwin_supervisor_no_result_marker())
+      ) =>
+      fail("`moon` did not run to its end (supervisor exit \{code}): \{log}")
     Some(_) => CommandFailure
   }
 }

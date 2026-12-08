@@ -147,7 +147,9 @@ On macOS, `timeout` is not included with the system tools. If GNU coreutils'
 `gtimeout` is on `PATH`, turtles uses it to terminate the command's process
 group. Without it, a native supervisor starts `moon` in its own process group
 and terminates the group on timeout or cancellation. Descendants that detach
-into another session or process group are outside that supervisor's scope.
+into another session or process group are outside that supervisor's scope. If
+`moon` cannot be started, or the supervisor is interrupted or killed, the run
+ends with an error: no mutant gets an outcome from a `moon` that did not finish.
 
 After the summary counts, every `SURVIVED`/`TIMEOUT` mutant is reprinted under `Mutants needing attention:` so the actionable list is at the end of the output.
 

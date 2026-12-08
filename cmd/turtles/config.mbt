@@ -3,6 +3,9 @@
 let turtles_version : String = "0.5.1"
 
 ///|
+/// The last line names this fork's build, which `--version` (upstream's)
+/// does not: tools that drive the fork look for it. Raise the number with a
+/// fix they must not run without.
 fn print_help() -> Unit {
   println(
     (
@@ -34,6 +37,8 @@ fn print_help() -> Unit {
       #|      --list              List mutations without running tests
       #|      --version           Print the turtles version and exit
       #|  -h, --help              Print help
+      #|
+      #|Fork: sunfmin/turtles.mbt, build 2.
     ),
   )
 }
