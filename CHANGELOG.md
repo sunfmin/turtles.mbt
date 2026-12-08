@@ -5,6 +5,7 @@
 ### Added
 
 - `--only <IDS>` runs only the mutants whose ids it names (comma-separated, repeatable, as `--list` prints them and the report writes them), after `--file`, `turtles.toml` and `--in-diff`; an id none of the selected mutants has fails with exit 2 before the baseline, naming it (#54).
+- `--help` ends with the fork's build, `Fork: sunfmin/turtles.mbt, build 2.`: `--version` is upstream's, so it cannot tell a build with the macOS fix below from one without.
 
 ### Changed
 
@@ -13,6 +14,8 @@
 ### Fixed
 
 - Decode child exit status in the Darwin process-group supervisor (`cmd/turtles/darwin_process.c`) from `waitpid` (`WIFEXITED`/`WEXITSTATUS`/`WIFSIGNALED`/`WTERMSIG`) rather than macOS `waitid`'s unmasked `si_status`, preventing `invalid supervisor result` when `moon` exits with `-1` (`255`).
+- On macOS without `gtimeout`, a mutant was at times reported `KILLED` or `UNVIABLE` though its `moon` never started: the supervisor and its child both called `setpgid`, and the child's call could fail with `EPERM` before `exec`. Only the child calls it now.
+- On macOS without `gtimeout`, a `moon` that could not be started, or whose supervisor was interrupted or killed, ends the run with an error that carries the supervisor's output, instead of counting as a failed command. `moon`'s own non-zero exits stay failures.
 
 ### Deprecated
 

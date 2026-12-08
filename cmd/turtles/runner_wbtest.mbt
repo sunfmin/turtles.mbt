@@ -116,17 +116,71 @@ test "Darwin process-group supervisor preserves child exit status" {
 }
 
 ///|
-/// An exec failure is reported as an ordinary failed command, not as a
-/// supervisor-cleanup error that aborts the whole mutation run.
+/// What turtles makes of `moon`, an executable file holding `script`, run
+/// under the real supervisor: the supervisor's exit code and the result read
+/// from it, or None where reading it raised.
 #cfg(all(target="native", not(platform="windows")))
-test "Darwin process-group supervisor preserves exec failure status" {
-  if turtles_is_darwin() {
-    let status = turtles_darwin_supervise(
-      3000,
-      encode_supervisor_argv(["/dev/null"]),
+async fn supervise_fake_moon(script : String) -> (Int32, CommandResult?) {
+  let temp = @fs.tmpdir(prefix="turtles-fake-moon")
+  @async.with_task_group(group => {
+    group.add_defer(() => @fs.rmdir(temp, recursive=true))
+    let moon = path_join(temp, "moon")
+    @fs.write_file(moon, script)
+    @fs.chmod(moon, 0o755)
+    let log = path_join(temp, "output.log")
+    let output = @process.redirect_to_file(log)
+    let exit_code = @process.run(
+      turtles_darwin_executable_path(),
+      [turtles_darwin_supervisor_flag(), "10000", "--", "moon", "test"],
+      extra_env={ "PATH": "\{temp}:/usr/bin:/bin" },
+      stdout=output,
+      stderr=output,
     )
-    assert_eq(status, 127)
-    assert_true(darwin_supervisor_result(Some(status), "") == CommandFailure)
+    let text = @fs.read_file(log).text()
+    let result = Some(darwin_supervisor_result(Some(exit_code), text)) catch {
+      _ => None
+    }
+    (exit_code, result)
+  })
+}
+
+///|
+/// A `moon` that never started, or whose supervisor was interrupted or
+/// killed, says nothing about a mutant: it must raise, since a
+/// CommandFailure is read as KILLED or UNVIABLE.
+#cfg(all(target="native", not(platform="windows")))
+async test "Darwin supervisor without a finished moon gives no outcome" {
+  if turtles_is_darwin() {
+    // An executable file of no known format: execve refuses it.
+    let (unstarted, result) = supervise_fake_moon("not a program\n")
+    assert_eq(unstarted, 127)
+    assert_true(result is None)
+    let (interrupted, result) = supervise_fake_moon(
+      "#!/bin/sh\nkill -TERM $PPID\nexec /bin/sleep 5\n",
+    )
+    assert_eq(interrupted, 143)
+    assert_true(result is None)
+    let (killed, result) = supervise_fake_moon("#!/bin/sh\nkill -KILL $PPID\n")
+    assert_eq(killed, -9)
+    assert_true(result is None)
+  }
+}
+
+///|
+/// `moon`'s own exits stay failures, also those the supervisor uses itself,
+/// and also where `moon` printed what a supervisor prints.
+#cfg(all(target="native", not(platform="windows")))
+async test "Darwin supervisor keeps moon's own failures" {
+  if turtles_is_darwin() {
+    for code in [1, 127, 143] {
+      let (exit_code, result) = supervise_fake_moon("#!/bin/sh\nexit \{code}\n")
+      assert_eq(exit_code, code)
+      assert_true(result is Some(CommandFailure))
+    }
+    let (_, result) = supervise_fake_moon(
+      "#!/bin/sh\necho '\{turtles_darwin_supervisor_no_result_marker()}'\nexit 2\n",
+    )
+    assert_true(result is Some(CommandFailure))
   }
 }
 

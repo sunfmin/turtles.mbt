@@ -27,6 +27,7 @@
 #define TURTLES_DARWIN_SUPERVISOR_FLAG "--__turtles_darwin_timeout_supervisor"
 #define TURTLES_DARWIN_TIMEOUT_MARKER "[turtles:darwin-supervisor] command timed out"
 #define TURTLES_DARWIN_ERROR_MARKER "[turtles:darwin-supervisor] process-group cleanup failed"
+#define TURTLES_DARWIN_NO_RESULT_MARKER "[turtles:darwin-supervisor] the command gave no result"
 #define TURTLES_DARWIN_MAX_ARGC 65536
 
 extern char **environ;
@@ -584,12 +585,9 @@ static int turtles_darwin_supervise_command(int32_t timeout_ms, char **argv) {
   close(exec_pipe[1]);
   exec_pipe[1] = -1;
 
-  if (setpgid(child, child) == 0 || errno == EACCES) {
-    /* EACCES means exec already happened, after the child's own setpgid. */
-    child_group_ready = true;
-  } else if (getpgid(child) == child) {
-    child_group_ready = true;
-  }
+  /* Only the child calls setpgid. When the parent does too, as shells do, the
+   * two calls race on macOS: the child's can fail with EPERM, and the command
+   * is then never started. The wait below sees when the group is there. */
   int exec_flags = fcntl(exec_pipe[0], F_GETFL);
   if (exec_flags < 0 || fcntl(exec_pipe[0], F_SETFL, exec_flags | O_NONBLOCK) < 0) {
     error_number = errno;
@@ -607,7 +605,8 @@ static int turtles_darwin_supervise_command(int32_t timeout_ms, char **argv) {
   if (exec_status == 0) {
     (void)dprintf(
       STDERR_FILENO,
-      "[turtles:darwin-supervisor] could not start command %s: %s\n",
+      "%s: could not start %s: %s\n",
+      TURTLES_DARWIN_NO_RESULT_MARKER,
       argv[0],
       strerror(exec_error));
     result = 127;
@@ -756,6 +755,12 @@ moonbit_string_t turtles_darwin_supervisor_error_marker(void) {
     sizeof(TURTLES_DARWIN_ERROR_MARKER) - 1);
 }
 
+moonbit_string_t turtles_darwin_supervisor_no_result_marker(void) {
+  return turtles_darwin_utf8_to_string(
+    (const unsigned char *)TURTLES_DARWIN_NO_RESULT_MARKER,
+    sizeof(TURTLES_DARWIN_NO_RESULT_MARKER) - 1);
+}
+
 int32_t turtles_darwin_supervise(int32_t timeout_ms, moonbit_bytes_t packed) {
   int argc = 0;
   char **argv = turtles_darwin_unpack_argv(packed, &argc);
@@ -834,8 +839,14 @@ static void turtles_darwin_dispatch_supervisor(void) {
     (void)dprintf(STDERR_FILENO, "%s\n", TURTLES_DARWIN_TIMEOUT_MARKER);
     _exit(124);
   }
-  if (result == -3)
+  if (result == -3) {
+    (void)dprintf(
+      STDERR_FILENO,
+      "%s: interrupted by signal %d\n",
+      TURTLES_DARWIN_NO_RESULT_MARKER,
+      (int)turtles_darwin_interrupted);
     _exit(143);
+  }
   if (result >= 0 && result <= 255)
     _exit(result);
   if (result != -1)
@@ -862,6 +873,10 @@ moonbit_string_t turtles_darwin_supervisor_timeout_marker(void) {
 }
 
 moonbit_string_t turtles_darwin_supervisor_error_marker(void) {
+  return moonbit_make_string_raw(0);
+}
+
+moonbit_string_t turtles_darwin_supervisor_no_result_marker(void) {
   return moonbit_make_string_raw(0);
 }
 
